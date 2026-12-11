@@ -1,0 +1,54 @@
+// Architecture of appium-safari-driver.
+// Each component owns the files in `metadata.paths`; each `a -> b` below ALLOWS a to import b.
+model {
+  appium-safari-driver = container 'appium-safari-driver' {
+    driver = component 'driver.ts' {
+      description 'The SafariDriver class: session lifecycle and capabilities, proxying to safaridriver.'
+      metadata { paths 'lib/driver.ts' }
+    }
+    commands = component 'commands' {
+      description 'The driver commands (cookies, element lookup, screen recording), written as functions bound to the driver instance.'
+      metadata { paths 'lib/commands/**' }
+    }
+    safari = component 'safari.ts' {
+      description 'Starts and stops the safaridriver process.'
+      metadata { paths 'lib/safari.ts' }
+    }
+    simulator = component 'simulator.ts' {
+      description 'Simulator lookup and helpers for the mobile Safari sessions.'
+      metadata { paths 'lib/simulator.ts' }
+    }
+    permissions = component 'permissions.ts' {
+      description 'Applies the requested permissions to the Simulator.'
+      metadata { paths 'lib/permissions.ts' }
+    }
+    method-map = component 'method-map.ts' {
+      description 'The WebDriver routes the driver adds on top of the base protocol.'
+      metadata { paths 'lib/method-map.ts' }
+    }
+    desired-caps = component 'desired-caps.ts' {
+      description 'Capability constraints of the driver.'
+      metadata { paths 'lib/desired-caps.ts' }
+    }
+    utils = component 'utils.ts' {
+      description 'Generic helpers. Knows nothing about the driver class.'
+      metadata { paths 'lib/utils.ts' }
+    }
+    index = component 'index.ts' {
+      description 'The public entry point: exports the driver class.'
+      metadata { paths 'lib/index.ts' }
+    }
+  }
+
+  appium-safari-driver.commands -> appium-safari-driver.driver
+  appium-safari-driver.commands -> appium-safari-driver.simulator
+  appium-safari-driver.driver -> appium-safari-driver.commands
+  appium-safari-driver.driver -> appium-safari-driver.desired-caps
+  appium-safari-driver.driver -> appium-safari-driver.method-map
+  appium-safari-driver.driver -> appium-safari-driver.permissions
+  appium-safari-driver.driver -> appium-safari-driver.safari
+  appium-safari-driver.driver -> appium-safari-driver.utils
+  appium-safari-driver.index -> appium-safari-driver.driver
+  appium-safari-driver.permissions -> appium-safari-driver.simulator
+  appium-safari-driver.simulator -> appium-safari-driver.utils
+}

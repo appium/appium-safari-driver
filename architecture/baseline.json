@@ -1,0 +1,20 @@
+{
+  "boundaries": [],
+  "cycles": {
+    "runtime": [],
+    "typeOnly": [
+      {
+        "cycle": ["lib/commands/cookies.ts", "lib/driver.ts"],
+        "reason": "Command functions take SafariDriver as the type of this and augment it via declare module"
+      },
+      {
+        "cycle": ["lib/commands/find.ts", "lib/driver.ts"],
+        "reason": "Command functions take SafariDriver as the type of this and augment it via declare module"
+      },
+      {
+        "cycle": ["lib/commands/record-screen.ts", "lib/driver.ts"],
+        "reason": "Command functions take SafariDriver as the type of this and augment it via declare module"
+      }
+    ]
+  }
+}

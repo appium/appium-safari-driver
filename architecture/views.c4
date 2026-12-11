@@ -1,0 +1,6 @@
+views {
+  view components of appium-safari-driver {
+    title 'Components of appium-safari-driver'
+    include appium-safari-driver.*
+  }
+}

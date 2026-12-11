@@ -1,7 +1,3 @@
-import type {MethodMap} from '@appium/types';
-
-import type {SafariDriver} from './driver.js';
-
 export const newMethodMap = {
   '/session/:sessionId/appium/start_recording_screen': {
     POST: {
@@ -15,4 +11,4 @@ export const newMethodMap = {
       payloadParams: {optional: ['options']},
     },
   },
-} as const satisfies MethodMap<SafariDriver>;
+} as const;

@@ -1,4 +1,5 @@
 import type {
+  MethodMap,
   RouteMatcher,
   DefaultCreateSessionResult,
   InitialOpts,
@@ -32,7 +33,8 @@ export class SafariDriver
   extends BaseDriver<SafariConstraints, StringRecord>
   implements ExternalDriver<SafariConstraints, string, StringRecord>
 {
-  static newMethodMap = newMethodMap;
+  // Compile-time check that every route maps to a command of this class
+  static newMethodMap = newMethodMap satisfies MethodMap<SafariDriver>;
 
   proxyReqRes: ((...args: any[]) => any) | null = null;
   _screenRecorder: ScreenRecorder | null = null;
