@@ -1,6 +1,6 @@
 {
   "name": "appium-safari-driver",
-  "version": "6.1.0",
+  "version": "6.1.1",
   "description": "Appium driver for Safari browser",
   "keywords": [
     "appium",

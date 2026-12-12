@@ -1,3 +1,9 @@
+## [6.1.1](https://github.com/appium/appium-safari-driver/compare/v6.1.0...v6.1.1) (2026-12-12)
+
+### Miscellaneous Chores
+
+* add an architecture model and baseline checked by archward ([#217](https://github.com/appium/appium-safari-driver/issues/217)) ([7f07749](https://github.com/appium/appium-safari-driver/commit/7f07749951a000185561fd882356ce21a4d7d5ad))
+
 ## [6.1.0](https://github.com/appium/appium-safari-driver/compare/v6.0.6...v6.1.0) (2026-11-27)
 
 ### Features
