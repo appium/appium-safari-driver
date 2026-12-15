@@ -1,3 +1,9 @@
+## [6.1.2](https://github.com/appium/appium-safari-driver/compare/v6.1.1...v6.1.2) (2026-12-15)
+
+### Miscellaneous Chores
+
+* declare the install script policy of the dependencies ([#218](https://github.com/appium/appium-safari-driver/issues/218)) ([9d78d0c](https://github.com/appium/appium-safari-driver/commit/9d78d0c29242da0a4cc4948e17af504cd9ba78ea))
+
 ## [6.1.1](https://github.com/appium/appium-safari-driver/compare/v6.1.0...v6.1.1) (2026-12-12)
 
 ### Miscellaneous Chores
