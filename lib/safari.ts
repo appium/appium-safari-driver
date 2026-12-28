@@ -111,6 +111,7 @@ export interface SessionOptions {
 
 export class SafariDriverServer {
   private _proxy: SafariProxy | null = null;
+  private _onProcessExit: (() => void) | null = null;
   private readonly log: AppiumLogger;
 
   constructor(log: AppiumLogger) {
@@ -143,11 +144,13 @@ export class SafariDriverServer {
     }
     this._proxy = new SafariProxy(proxyOptions);
     this._proxy.didProcessExit = false;
-    SAFARI_DRIVER_PROCESS.proc?.on('exit', () => {
+    this._detachExitListener();
+    this._onProcessExit = () => {
       if (this._proxy) {
         this._proxy.didProcessExit = true;
       }
-    });
+    };
+    SAFARI_DRIVER_PROCESS.proc?.once('exit', this._onProcessExit);
 
     try {
       await waitForCondition(
@@ -192,6 +195,7 @@ export class SafariDriverServer {
   }
 
   async stop(): Promise<void> {
+    this._detachExitListener();
     if (!this.isRunning) {
       this.log.info(`${SD_BINARY} session cannot be stopped, because the server is not running`);
       return;
@@ -203,6 +207,13 @@ export class SafariDriverServer {
       } catch (e: any) {
         this.log.info(`${SD_BINARY} session cannot be deleted. Original error: ${e.message}`);
       }
+    }
+  }
+
+  private _detachExitListener(): void {
+    if (this._onProcessExit) {
+      SAFARI_DRIVER_PROCESS.proc?.off('exit', this._onProcessExit);
+      this._onProcessExit = null;
     }
   }
 }
