@@ -27,6 +27,7 @@ jobs:
       matrix:
         node-version: ${{ fromJSON(needs.node_matrix.outputs.versions) }}
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-node@v7
@@ -44,5 +45,5 @@ jobs:
       name: Check the architecture
     - run: npm run format:check
       name: Run format check
-    - run: npm run test
-      name: Run unit tests
+    - run: npm run test:coverage
+      name: Run unit tests with coverage
