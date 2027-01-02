@@ -13,6 +13,7 @@ declare module '../driver.js' {
 }
 
 const DEFAULT_TIME_LIMIT_MS = 60 * 10 * 1000; // 10 minutes
+const MAX_TIMEOUT_MS = 2_147_483_647; // Max 32-bit signed integer delay accepted by setTimeout
 const DEFAULT_EXT = '.mp4';
 
 interface UploadOptions {
@@ -48,6 +49,7 @@ async function uploadRecordedMedia(
 }
 
 const VIDEO_FILES = new Set<string>();
+const STARTING_RECORDERS = new WeakSet<ScreenRecorder>();
 process.on('exit', () => {
   for (const videoFile of VIDEO_FILES) {
     try {
@@ -118,6 +120,12 @@ export class ScreenRecorder {
   private _timeLimitMs: number = DEFAULT_TIME_LIMIT_MS;
   private _timer: NodeJS.Timeout | null = null;
   private _isRunning = false;
+  private _startPromise: Promise<void> | null = null;
+  private _stopPromise: Promise<string> | null = null;
+  private _stopPromiseIsForce = false;
+  private _stopRequested = false;
+  private _forceStopRequested = false;
+  private _discarded = false;
 
   constructor(udid: string, videoPath: string, log: AppiumLogger, opts: ScreenRecorderOptions = {}) {
     this.log = log;
@@ -127,9 +135,9 @@ export class ScreenRecorder {
     this._display = opts.display;
     this._mask = opts.mask;
     if (opts.timeLimit) {
-      const timeLimitMs = parseInt(String(opts.timeLimit), 10);
-      if (timeLimitMs > 0) {
-        this._timeLimitMs = timeLimitMs * 1000;
+      const timeLimitSec = parseInt(String(opts.timeLimit), 10);
+      if (timeLimitSec > 0) {
+        this._timeLimitMs = Math.min(timeLimitSec * 1000, MAX_TIMEOUT_MS);
       }
     }
   }
@@ -144,6 +152,94 @@ export class ScreenRecorder {
       return this._videoPath;
     }
     return '';
+  }
+
+  async start(): Promise<void> {
+    if (this._startPromise) {
+      throw this.log.errorWithException('Screen recording is already starting');
+    }
+    this._assertNotStopped();
+    const startPromise = (async () => {
+      STARTING_RECORDERS.add(this);
+      const options: VideoRecordingOptions = {
+        displayId: await this._resolveDisplayId(),
+        codec: this._codec as VideoRecordingOptions['codec'],
+        mask: this._mask as VideoRecordingOptions['mask'],
+      };
+      this._assertNotStopped();
+      const sim = await this.getSim();
+      this._assertNotStopped();
+      this.log.debug(`Starting video recording with options: ${JSON.stringify(options)}`);
+      try {
+        await sim.startVideoRecording(this._videoPath, options);
+      } catch (e: any) {
+        try {
+          await fs.rimraf(this._videoPath);
+        } catch {}
+        throw this.log.errorWithException(`Failed to start the screen recording: ${e.message}`);
+      }
+      this._isRunning = true;
+      // Do not arm the timer if stopped mid-start; any waiting stop() sees `_isRunning === true` and stops native recording.
+      this._assertNotStopped();
+      this._timer = setTimeout(async () => {
+        if (this.isRunning) {
+          try {
+            await this.stop();
+          } catch (e: any) {
+            this.log.error(e);
+          }
+        }
+      }, this._timeLimitMs);
+      this._timer.unref?.();
+      this.log.info(`The video recording has started. Will timeout in ${this._timeLimitMs}ms`);
+    })();
+    this._startPromise = startPromise;
+    try {
+      await startPromise;
+    } finally {
+      STARTING_RECORDERS.delete(this);
+      if (this._startPromise === startPromise) {
+        this._startPromise = null;
+      }
+    }
+  }
+
+  async stop(force: boolean = false): Promise<string> {
+    this._stopRequested = true;
+    if (force) {
+      this._forceStopRequested = true;
+    }
+    if (this._timer) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+
+    while (this._stopPromise) {
+      if (!force || this._stopPromiseIsForce) {
+        return await this._stopPromise;
+      }
+      try {
+        await this._stopPromise;
+      } catch {}
+    }
+
+    const stopPromise = this._performStop(force);
+    this._stopPromise = stopPromise;
+    this._stopPromiseIsForce = force;
+    try {
+      return await stopPromise;
+    } finally {
+      if (this._stopPromise === stopPromise) {
+        this._stopPromise = null;
+        this._stopPromiseIsForce = false;
+      }
+    }
+  }
+
+  private _assertNotStopped(): void {
+    if (this._stopRequested) {
+      throw this.log.errorWithException('Screen recording was stopped before it finished starting');
+    }
   }
 
   private async getSim(): Promise<Simulator> {
@@ -161,35 +257,11 @@ export class ScreenRecorder {
     return (displays.find((d) => d.isMain === wantsMain) ?? displays[0])?.id;
   }
 
-  async start(): Promise<void> {
-    const options: VideoRecordingOptions = {
-      displayId: await this._resolveDisplayId(),
-      codec: this._codec as VideoRecordingOptions['codec'],
-      mask: this._mask as VideoRecordingOptions['mask'],
-    };
-    this.log.debug(`Starting video recording with options: ${JSON.stringify(options)}`);
-    try {
-      await (await this.getSim()).startVideoRecording(this._videoPath, options);
-    } catch (e: any) {
-      throw this.log.errorWithException(`Failed to start the screen recording: ${e.message}`);
-    }
-    this._isRunning = true;
-    this._timer = setTimeout(async () => {
-      if (this.isRunning) {
-        try {
-          await this.stop();
-        } catch (e: any) {
-          this.log.error(e);
-        }
-      }
-    }, this._timeLimitMs);
-    this.log.info(`The video recording has started. Will timeout in ${this._timeLimitMs}ms`);
-  }
-
-  async stop(force: boolean = false): Promise<string> {
-    if (this._timer) {
-      clearTimeout(this._timer);
-      this._timer = null;
+  private async _performStop(force: boolean): Promise<string> {
+    if (this._startPromise) {
+      try {
+        await this._startPromise;
+      } catch {}
     }
 
     if (this.isRunning) {
@@ -203,18 +275,18 @@ export class ScreenRecorder {
         this.log.warn(`Screen recording has failed to stop: ${e.message}`);
       }
       this._isRunning = false;
-    } else if (!force) {
+    } else if (!this._forceStopRequested && !this._discarded) {
       this.log.debug('Screen recording is not running. Returning the recently recorded video');
       return await this.getVideoPath();
     }
 
-    if (force) {
-      // Discard partial capture when replacing or tearing down.
-      const videoPath = await this.getVideoPath();
-      if (videoPath) {
-        await fs.rimraf(videoPath);
-        VIDEO_FILES.delete(videoPath);
+    if (this._forceStopRequested || this._discarded) {
+      // Discard the recorded file when force-stopping or tearing down.
+      this._discarded = true;
+      if (await fs.exists(this._videoPath)) {
+        await fs.rimraf(this._videoPath);
       }
+      VIDEO_FILES.delete(this._videoPath);
       return '';
     }
 
@@ -231,7 +303,11 @@ export class ScreenRecorder {
  */
 export async function startRecordingScreen(this: SafariDriver, options?: StartRecordingOptions): Promise<void> {
   const {timeLimit, codec, display, mask, forceRestart = true} = options ?? {};
-  if (this._screenRecorder?.isRunning && !forceRestart) {
+  if (
+    this._screenRecorder &&
+    (this._screenRecorder.isRunning || STARTING_RECORDERS.has(this._screenRecorder)) &&
+    !forceRestart
+  ) {
     this.log.info('The screen recording is already running. Doing nothing');
     return;
   }
@@ -252,34 +328,41 @@ export async function startRecordingScreen(this: SafariDriver, options?: StartRe
     throw new Error('Cannot determine Simulator UDID to record the video from. Double check your session capabilities');
   }
 
-  if (this._screenRecorder) {
-    if (this._screenRecorder.isRunning) {
-      this.log.info('The screen recording is already running. Forcing it to stop');
-    }
-    // Best-effort cleanup so a stale temp artifact cannot block starting a new recording.
-    try {
-      await this._screenRecorder.stop(true);
-    } catch (e: any) {
-      this.log.warn(`Failed to clean up the previous screen recording: ${e.message}`);
-    } finally {
-      this._screenRecorder = null;
-    }
-  }
-
   const videoPath = await tempDir.path({
     prefix: util.uuidV4().substring(0, 8),
     suffix: DEFAULT_EXT,
   });
-  this._screenRecorder = new ScreenRecorder(udid, videoPath, this.log, {
+
+  while (this._screenRecorder) {
+    const previousRecorder = this._screenRecorder;
+    if (previousRecorder.isRunning) {
+      this.log.info('The screen recording is already running. Forcing it to stop');
+    }
+    // Best-effort cleanup so a stale temp artifact cannot block starting a new recording.
+    try {
+      await previousRecorder.stop(true);
+    } catch (e: any) {
+      this.log.warn(`Failed to clean up the previous screen recording: ${e.message}`);
+    } finally {
+      if (this._screenRecorder === previousRecorder) {
+        this._screenRecorder = null;
+      }
+    }
+  }
+
+  const recorder = new ScreenRecorder(udid, videoPath, this.log, {
     timeLimit: parseInt(`${timeLimit}`, 10),
     codec,
     display,
     mask,
   });
+  this._screenRecorder = recorder;
   try {
-    await this._screenRecorder.start();
+    await recorder.start();
   } catch (e) {
-    this._screenRecorder = null;
+    if (this._screenRecorder === recorder) {
+      this._screenRecorder = null;
+    }
     throw e;
   }
 }
